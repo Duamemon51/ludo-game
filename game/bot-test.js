@@ -53,7 +53,7 @@ assert.deepStrictEqual(
 );
 console.log("PASS: expert prioritizes capturing the opponent's most advanced token");
 
-// Expert avoids a capture when an opponent can retaliate with one or both dice.
+// Expert captures even when an opponent may retaliate with one or both dice.
 for (const opponentTokens of [
   [24, 18, 19, 20],
   [24, 15, 16, 17],
@@ -62,13 +62,13 @@ for (const opponentTokens of [
   s.captures.red = engine.CAPTURES_TO_UNLOCK_HOME;
   s.tokens.red = [44, 15, -1, -1];
   s.tokens.yellow = opponentTokens;
-  assert.notStrictEqual(
+  assert.strictEqual(
     chooseTurnMove(s, 'red', [{ id: 0, value: 6 }], 'expert').tokenIdx,
     0,
-    'expert should avoid capturing when an opponent can hit back next turn'
+    'expert should capture even when an opponent can hit back next turn'
   );
 }
-console.log('PASS: expert avoids captures that risk one- or two-dice retaliation');
+console.log('PASS: expert captures despite one- or two-dice retaliation risk');
 
 // Expert moves a token into home before using a non-finishing alternative.
 s = engine.createGame(['red', 'yellow']);

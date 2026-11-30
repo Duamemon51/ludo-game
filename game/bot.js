@@ -732,7 +732,6 @@ function chooseTurnMove(
   const captureMoveKeys = new Set();
   const priorityMoveKeys = new Set();
   const baseOpeningMoveKeys = new Set();
-  const riskyCaptureMoveKeys = new Set();
 
   for (const { id, value } of options) {
     for (const tokenIdx of getValidMoves(state, color, value)) {
@@ -746,11 +745,7 @@ function chooseTurnMove(
 
       if (result.captured.length > 0) {
         captureMoveKeys.add(moveKey);
-        if (isThreatened(next, color, next.tokens[color][tokenIdx], 12)) {
-          riskyCaptureMoveKeys.add(moveKey);
-        } else {
-          priorityMoveKeys.add(moveKey);
-        }
+        priorityMoveKeys.add(moveKey);
       } else if (result.reachedFinish) {
         priorityMoveKeys.add(moveKey);
       }
@@ -883,29 +878,29 @@ function chooseTurnMove(
 
   const allCandidates = Array.from(candidateMap.values());
   const winningCandidates = allCandidates.filter(({ isWinningPlan }) => isWinningPlan);
-  const safeCandidates = level === 'expert' && riskyCaptureMoveKeys.size > 0
+  const captureCandidates = level === 'expert'
     ? allCandidates.filter(({ firstMove }) =>
-      !riskyCaptureMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
+      captureMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
     )
-    : allCandidates;
+    : [];
   const priorityCandidates = level === 'expert'
-    ? safeCandidates.filter(({ firstMove }) =>
+    ? allCandidates.filter(({ firstMove }) =>
       priorityMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
     )
     : [];
   const baseOpeningCandidates = level === 'expert'
-    ? safeCandidates.filter(({ firstMove }) =>
+    ? allCandidates.filter(({ firstMove }) =>
       baseOpeningMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
     )
     : [];
   const candidates = winningCandidates.length > 0
     ? winningCandidates
+    : captureCandidates.length > 0
+    ? captureCandidates
     : priorityCandidates.length > 0
     ? priorityCandidates
     : baseOpeningCandidates.length > 0
     ? baseOpeningCandidates
-    : safeCandidates.length > 0
-    ? safeCandidates
     : allCandidates;
   const strength = state.tokensToWin === 1
     ? QUICK_LEVEL_STRENGTH[level]
