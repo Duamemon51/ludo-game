@@ -53,6 +53,49 @@ assert.deepStrictEqual(
 );
 console.log("PASS: expert prioritizes capturing the opponent's most advanced token");
 
+// Before a capture unlocks home, keep a safe token parked if another token can move.
+s = engine.createGame(['red', 'yellow']);
+s.tokens.red = [0, 22, -1, -1];
+assert.deepStrictEqual(
+  chooseTurnMove(s, 'red', [{ id: 0, value: 5 }], 'expert'),
+  { tokenIdx: 1, id: 0 }
+);
+console.log('PASS: expert keeps a safe token parked before its first capture');
+
+// A safe token can still move when no alternative token has a legal move.
+s = engine.createGame(['red', 'yellow']);
+s.tokens.red = [0, -1, -1, -1];
+assert.deepStrictEqual(
+  chooseTurnMove(s, 'red', [{ id: 0, value: 5 }], 'expert'),
+  { tokenIdx: 0, id: 0 }
+);
+console.log('PASS: expert moves a safe token when no alternative move exists');
+
+// Capturing takes priority over keeping the token on a safe square.
+s = engine.createGame(['red', 'yellow']);
+s.tokens.red = [0, 22, -1, -1];
+s.tokens.yellow[0] = 31; // yellow at absolute square 5
+assert.deepStrictEqual(
+  chooseTurnMove(s, 'red', [{ id: 0, value: 5 }], 'expert'),
+  { tokenIdx: 0, id: 0 }
+);
+console.log('PASS: expert captures instead of preserving a safe-square position');
+
+// Expert uses the 1 to capture instead of spending the 6 on another token.
+s = engine.createGame(['red', 'yellow']);
+s.tokens.red[0] = 2;
+s.tokens.yellow[0] = 29;
+assert.deepStrictEqual(
+  chooseTurnMove(
+    s,
+    'red',
+    [{ id: 0, value: 6 }, { id: 1, value: 1 }],
+    'expert'
+  ),
+  { tokenIdx: 0, id: 1 }
+);
+console.log('PASS: expert captures with 1 before using 6 on another token');
+
 // Expert captures even when an opponent may retaliate with one or both dice.
 for (const opponentTokens of [
   [24, 18, 19, 20],
@@ -91,6 +134,7 @@ s.tokens.red[0] = 2;
 s.tokens.yellow[0] = 35;
 const capturePair = findCaptureDicePair(s, 'red');
 assert.strictEqual(capturePair[0] + capturePair[1], 7);
+assert.deepStrictEqual(capturePair, [1, 6]);
 let captureDiceOptions = capturePair.map((value, id) => ({ id, value }));
 let capturedInTurn = false;
 while (captureDiceOptions.length > 0) {
