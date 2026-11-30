@@ -731,6 +731,7 @@ function chooseTurnMove(
   }));
   const captureMoveKeys = new Set();
   const priorityMoveKeys = new Set();
+  const baseOpeningMoveKeys = new Set();
   const riskyCaptureMoveKeys = new Set();
 
   for (const { id, value } of options) {
@@ -738,6 +739,10 @@ function chooseTurnMove(
       const next = cloneState(state);
       const result = applyMove(next, color, tokenIdx, value);
       const moveKey = `${id}:${tokenIdx}`;
+
+      if (value === 6 && state.tokens[color][tokenIdx] === BASE) {
+        baseOpeningMoveKeys.add(moveKey);
+      }
 
       if (result.captured.length > 0) {
         captureMoveKeys.add(moveKey);
@@ -888,10 +893,17 @@ function chooseTurnMove(
       priorityMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
     )
     : [];
+  const baseOpeningCandidates = level === 'expert'
+    ? safeCandidates.filter(({ firstMove }) =>
+      baseOpeningMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
+    )
+    : [];
   const candidates = winningCandidates.length > 0
     ? winningCandidates
     : priorityCandidates.length > 0
     ? priorityCandidates
+    : baseOpeningCandidates.length > 0
+    ? baseOpeningCandidates
     : safeCandidates.length > 0
     ? safeCandidates
     : allCandidates;

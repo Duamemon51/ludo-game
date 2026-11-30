@@ -176,6 +176,29 @@ try {
 assert.strictEqual(s.winner, 'red');
 console.log('PASS: multi-dice planner finds a winning sequence');
 
+// Expert opens available base tokens before spending sixes on deployed tokens.
+s = engine.createGame(['red', 'yellow']);
+s.tokens.red[0] = 10;
+diceOptions = [6, 6, 6, 6, 6, 5].map((value, id) => ({ id, value }));
+const openedTokens = [];
+const moveHistory = [];
+while (diceOptions.length > 0) {
+  const plannedMove = chooseTurnMove(s, 'red', diceOptions, 'expert');
+  assert.ok(plannedMove, 'planner should use available dice while base tokens can be opened');
+  const option = diceOptions.find(({ id }) => id === plannedMove.id);
+  const from = s.tokens.red[plannedMove.tokenIdx];
+  moveHistory.push({ from, value: option.value });
+  if (from === engine.BASE && option.value === 6) openedTokens.push(plannedMove.tokenIdx);
+  engine.applyMove(s, 'red', plannedMove.tokenIdx, option.value);
+  diceOptions = diceOptions.filter(({ id }) => id !== plannedMove.id);
+}
+assert.ok(
+  moveHistory.slice(0, 3).every(({ from, value }) => from === engine.BASE && value === 6)
+);
+assert.strictEqual(new Set(openedTokens).size, 3);
+assert.strictEqual(s.tokens.red.filter((position) => position === engine.BASE).length, 0);
+console.log('PASS: expert uses repeated sixes to open three tokens before advancing deployed tokens');
+
 // Hard and expert use the same search without depending on randomness.
 const noRandomGame = engine.createGame(['red', 'yellow']);
 noRandomGame.tokens.red = [0, 1, -1, -1];
