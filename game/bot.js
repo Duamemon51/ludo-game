@@ -76,7 +76,7 @@ function selectPlan(candidates, level = 'medium', strengthOverride) {
 /* Threat and capture detection                       */
 /* -------------------------------------------------- */
 
-function isThreatened(state, color, rel) {
+function isThreatened(state, color, rel, maxDistance = 6) {
   if (rel < 0 || rel > LAST_TRACK) return false;
 
   const abs = toAbs(color, rel);
@@ -92,7 +92,7 @@ function isThreatened(state, color, rel) {
       const distance =
         (abs - toAbs(other, p) + 52) % 52;
 
-      if (distance >= 1 && distance <= 6) {
+      if (distance >= 1 && distance <= maxDistance) {
         return true;
       }
     }
@@ -731,6 +731,7 @@ function chooseTurnMove(
   }));
   const captureMoveKeys = new Set();
   const priorityMoveKeys = new Set();
+  const riskyCaptureMoveKeys = new Set();
 
   for (const { id, value } of options) {
     for (const tokenIdx of getValidMoves(state, color, value)) {
@@ -738,8 +739,14 @@ function chooseTurnMove(
       const result = applyMove(next, color, tokenIdx, value);
       const moveKey = `${id}:${tokenIdx}`;
 
-      if (result.captured.length > 0) captureMoveKeys.add(moveKey);
-      if (result.captured.length > 0 || result.reachedFinish) {
+      if (result.captured.length > 0) {
+        captureMoveKeys.add(moveKey);
+        if (isThreatened(next, color, next.tokens[color][tokenIdx], 12)) {
+          riskyCaptureMoveKeys.add(moveKey);
+        } else {
+          priorityMoveKeys.add(moveKey);
+        }
+      } else if (result.reachedFinish) {
         priorityMoveKeys.add(moveKey);
       }
     }
@@ -871,8 +878,13 @@ function chooseTurnMove(
 
   const allCandidates = Array.from(candidateMap.values());
   const winningCandidates = allCandidates.filter(({ isWinningPlan }) => isWinningPlan);
-  const priorityCandidates = level === 'expert'
+  const safeCandidates = level === 'expert' && riskyCaptureMoveKeys.size > 0
     ? allCandidates.filter(({ firstMove }) =>
+      !riskyCaptureMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
+    )
+    : allCandidates;
+  const priorityCandidates = level === 'expert'
+    ? safeCandidates.filter(({ firstMove }) =>
       priorityMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
     )
     : [];
@@ -880,6 +892,8 @@ function chooseTurnMove(
     ? winningCandidates
     : priorityCandidates.length > 0
     ? priorityCandidates
+    : safeCandidates.length > 0
+    ? safeCandidates
     : allCandidates;
   const strength = state.tokensToWin === 1
     ? QUICK_LEVEL_STRENGTH[level]

@@ -53,17 +53,22 @@ assert.deepStrictEqual(
 );
 console.log("PASS: expert prioritizes capturing the opponent's most advanced token");
 
-// Expert takes a legal capture before a safer non-capturing move.
-s = engine.createGame(['red', 'yellow']);
-s.captures.red = engine.CAPTURES_TO_UNLOCK_HOME;
-s.tokens.red = [44, 15, -1, -1];
-s.tokens.yellow = [24, 18, 19, 20];
-assert.deepStrictEqual(
-  chooseTurnMove(s, 'red', [{ id: 0, value: 6 }], 'expert').tokenIdx,
-  0,
-  'expert should take the available capture before a safer move'
-);
-console.log('PASS: expert prioritizes a legal capture');
+// Expert avoids a capture when an opponent can retaliate with one or both dice.
+for (const opponentTokens of [
+  [24, 18, 19, 20],
+  [24, 15, 16, 17],
+]) {
+  s = engine.createGame(['red', 'yellow']);
+  s.captures.red = engine.CAPTURES_TO_UNLOCK_HOME;
+  s.tokens.red = [44, 15, -1, -1];
+  s.tokens.yellow = opponentTokens;
+  assert.notStrictEqual(
+    chooseTurnMove(s, 'red', [{ id: 0, value: 6 }], 'expert').tokenIdx,
+    0,
+    'expert should avoid capturing when an opponent can hit back next turn'
+  );
+}
+console.log('PASS: expert avoids captures that risk one- or two-dice retaliation');
 
 // Expert moves a token into home before using a non-finishing alternative.
 s = engine.createGame(['red', 'yellow']);
