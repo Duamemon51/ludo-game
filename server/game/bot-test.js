@@ -4,6 +4,7 @@ const {
   chooseMove,
   chooseTurnMove,
   evaluateExpertReply,
+  evaluateExpertTurnReply,
   findCaptureDicePair,
   scoreMove,
 } = require('./bot');
@@ -101,6 +102,16 @@ assert.ok(
   'expert reply evaluation should heavily penalize an opponent winning next turn'
 );
 console.log('PASS: expert evaluates opponent replies and imminent wins');
+
+// Expert accounts for chained captures during an opponent's bonus turns.
+s = engine.createGame(['red', 'yellow']);
+s.tokens.red = [32, 38, -1, -1];
+s.tokens.yellow[0] = 0;
+assert.ok(
+  evaluateExpertTurnReply(s, 'red') < evaluateExpertReply(s, 'red'),
+  'expert should account for the opponent capturing both tokens on consecutive sixes'
+);
+console.log('PASS: expert looks ahead through opponent bonus-turn captures');
 
 // Quick 1v1 bot recognizes finishing one token as a win.
 s = engine.createGame(['red', 'yellow'], { tokensToWin: 1 });
