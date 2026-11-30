@@ -928,29 +928,67 @@ testBonusChanceRollsBothDice()
   });
 
 async function testExpertAvoidsThirdDoubleSixPair() {
-  const bonusRoom = makeDoubleSixTestRoom();
-  bonusRoom.seats[0] = { color: 'red', isBot: true, level: 'expert', missed: 0 };
-  bonusRoom.phase = 'bonus-roll';
-  bonusRoom.rolledDice = [6, 6, 6, 6];
-  bonusRoom.rolledDiceIds = [0, 1, 2, 3];
-  bonusRoom.dieRollId = 4;
   const originalRandom = Math.random;
 
   try {
-    Math.random = () => 0;
-    autoAct(simultaneousRollIo, bonusRoom);
-    Math.random = originalRandom;
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    assert.deepStrictEqual(bonusRoom.rolledDice, [6, 6, 6, 6, 6, 5]);
-    assert.strictEqual(bonusRoom.phase, 'move');
+    const bonusRoom = makeDoubleSixTestRoom();
+    bonusRoom.seats[0] = { color: 'red', isBot: true, level: 'expert', missed: 0 };
+    bonusRoom.phase = 'bonus-roll';
+    bonusRoom.rolledDice = [6, 6, 6, 6];
+    bonusRoom.rolledDiceIds = [0, 1, 2, 3];
+    bonusRoom.dieRollId = 4;
+
+    try {
+      Math.random = () => 0;
+      autoAct(simultaneousRollIo, bonusRoom);
+      Math.random = originalRandom;
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      assert.deepStrictEqual(bonusRoom.rolledDice, [6, 6, 6, 6, 6, 5]);
+      assert.strictEqual(bonusRoom.phase, 'move');
+    } finally {
+      Math.random = originalRandom;
+      if (bonusRoom.timer) clearTimeout(bonusRoom.timer);
+    }
+
+    const captureRoom = makeDoubleSixTestRoom();
+    captureRoom.game.tokens.red[0] = 0;
+    captureRoom.game.tokens.yellow[0] = 31;
+    captureRoom.seats[0] = { color: 'red', isBot: true, level: 'expert', missed: 0 };
+    captureRoom.phase = 'move';
+    captureRoom.rolledDice = [6, 6, 6, 6, 6, 5];
+    captureRoom.rolledDiceIds = [0, 1, 2, 3, 4, 5];
+    captureRoom.dieRollId = 6;
+    captureRoom.diceOptions = [{ id: 5, value: 5, moves: [0] }];
+    captureRoom.validMoves = [0];
+
+    try {
+      doMove(simultaneousRollIo, captureRoom, 0, 5);
+      assert.strictEqual(captureRoom.lastMove.captured.length, 1);
+      await new Promise((resolve) => setTimeout(resolve, 1700));
+      assert.strictEqual(captureRoom.phase, 'capture-roll');
+
+      Math.random = () => 0;
+      autoAct(simultaneousRollIo, captureRoom);
+      Math.random = originalRandom;
+      await new Promise((resolve) => setTimeout(resolve, 700));
+
+      const visibleDice = captureRoom.rolledDice.filter(
+        (_, index) => !captureRoom.usedDiceIds.includes(captureRoom.rolledDiceIds[index])
+      );
+      assert.deepStrictEqual(captureRoom.rolledDice.slice(-2), [5, 6]);
+      assert.strictEqual(visibleDice.join('').includes('666666'), false);
+      assert.strictEqual(captureRoom.phase, 'move');
+    } finally {
+      Math.random = originalRandom;
+      if (captureRoom.timer) clearTimeout(captureRoom.timer);
+    }
   } finally {
     Math.random = originalRandom;
-    if (bonusRoom.timer) clearTimeout(bonusRoom.timer);
   }
 }
 
 testExpertAvoidsThirdDoubleSixPair()
-  .then(() => console.log('PASS: Expert cannot roll a third consecutive double six'))
+  .then(() => console.log('PASS: Expert avoids six consecutive visible dice, including after a capture'))
   .catch((error) => {
     console.error(error);
     process.exitCode = 1;
@@ -988,6 +1026,45 @@ async function testThreeDoubleSixPairsForfeitTurn() {
 
 testThreeDoubleSixPairsForfeitTurn()
   .then(() => console.log('PASS: three double-six pairs forfeit the turn'))
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+
+async function testCaptureBonusTripleDoubleSixForfeitsTurn() {
+  const bonusRoom = makeDoubleSixTestRoom();
+  bonusRoom.seats.push({ color: 'yellow', isBot: true, level: 'medium', missed: 0 });
+  bonusRoom.phase = 'capture-roll';
+  bonusRoom.rolledDice = [6, 6];
+  bonusRoom.rolledDiceIds = [0, 1];
+  bonusRoom.dieRollId = 2;
+  bonusRoom.captureBonusSixes = 0;
+  bonusRoom.captureDiceOptions = [];
+  const originalRandom = Math.random;
+
+  try {
+    for (let pairCount = 0; pairCount < 2; pairCount++) {
+      Math.random = () => 0;
+      autoAct(simultaneousRollIo, bonusRoom);
+      Math.random = originalRandom;
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    }
+
+    assert.deepStrictEqual(bonusRoom.rolledDice, [6, 6, 6, 6, 6, 6]);
+    assert.strictEqual(bonusRoom.phase, 'skip');
+    assert.deepStrictEqual(bonusRoom.diceOptions, []);
+
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    assert.strictEqual(bonusRoom.game.turn, 'yellow');
+    assert.strictEqual(bonusRoom.phase, 'roll');
+  } finally {
+    Math.random = originalRandom;
+    if (bonusRoom.timer) clearTimeout(bonusRoom.timer);
+  }
+}
+
+testCaptureBonusTripleDoubleSixForfeitsTurn()
+  .then(() => console.log('PASS: three capture-bonus double sixes forfeit the turn'))
   .catch((error) => {
     console.error(error);
     process.exitCode = 1;

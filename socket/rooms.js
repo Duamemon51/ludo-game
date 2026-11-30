@@ -215,6 +215,15 @@ function cloneGameState(game) {
   };
 }
 
+function unusedRolledDice(room) {
+  const rolledDice = room.rolledDice || [];
+  const rolledDiceIds = room.rolledDiceIds || rolledDice.map((_, index) => index);
+  const usedDiceIds = new Set(room.usedDiceIds || []);
+  return rolledDice.filter((_, index) =>
+    !usedDiceIds.has(rolledDiceIds[index] ?? index)
+  );
+}
+
 function rollDiceForCurrentPlayer(room, forcedDice = null, rollContext = null) {
   const seat = seatOf(room, room.game.turn);
   if (!seat?.isBot) {
@@ -332,14 +341,21 @@ function rollDicePairForCurrentPlayer(room) {
     }
   }
 
-  if (
-    seat?.level === 'expert'
-    && room.phase === 'bonus-roll'
-    && room.rolledDice.length >= 4
-    && room.rolledDice.slice(-4).every((value) => value === 6)
-    && dice.every((value) => value === 6)
-  ) {
-    dice[1] = 5;
+  const priorUnusedDice = unusedRolledDice(room);
+  if (seat?.level === 'expert') {
+    let trailingSixes = 0;
+    for (const value of priorUnusedDice) {
+      trailingSixes = value === 6 ? trailingSixes + 1 : 0;
+    }
+
+    for (let index = 0; index < dice.length; index += 1) {
+      if (dice[index] === 6 && trailingSixes >= 5) {
+        dice[index] = 5;
+        trailingSixes = 0;
+      } else {
+        trailingSixes = dice[index] === 6 ? trailingSixes + 1 : 0;
+      }
+    }
   }
 
   return dice;
@@ -522,6 +538,25 @@ function doRoll(io, room) {
   showRollMoves(io, room);
 }
 
+function hasTripleDoubleSix(room) {
+  return room.rolledDice.length >= 6
+    && room.rolledDice.slice(-6).every((value) => value === 6);
+}
+
+function forfeitTripleDoubleSix(io, room) {
+  room.phase = 'skip';
+  room.pendingDiceOptions = [];
+  room.captureDiceOptions = [];
+  room.diceOptions = [];
+  room.validMoves = [];
+  room.deadline = null;
+  broadcast(io, room);
+  room.timer = setTimeout(() => {
+    advanceTurn(room, false);
+    startTurn(io, room);
+  }, SKIP_MS);
+}
+
 function rollBonusDice(io, room) {
   if (room.phase !== 'bonus-roll') return;
   clearTimeout(room.timer);
@@ -547,15 +582,8 @@ function rollBonusDice(io, room) {
   broadcast(io, room);
   room.timer = setTimeout(() => {
     if (bonusDice.every((value) => value === 6)) {
-      if (room.rolledDice.length >= 6 && room.rolledDice.slice(-6).every((value) => value === 6)) {
-        room.phase = 'skip';
-        room.pendingDiceOptions = [];
-        room.deadline = null;
-        broadcast(io, room);
-        room.timer = setTimeout(() => {
-          advanceTurn(room, false);
-          startTurn(io, room);
-        }, SKIP_MS);
+      if (hasTripleDoubleSix(room)) {
+        forfeitTripleDoubleSix(io, room);
         return;
       }
 
@@ -851,6 +879,11 @@ function rollCaptureBonusDice(io, room) {
   broadcast(io, room);
   room.timer = setTimeout(() => {
     if (bonusDice.every((value) => value === 6)) {
+      if (hasTripleDoubleSix(room)) {
+        forfeitTripleDoubleSix(io, room);
+        return;
+      }
+
       room.captureBonusSixes = (room.captureBonusSixes || 0) + bonusDice.length;
       room.captureDiceOptions = room.pendingDiceOptions;
       room.pendingDiceOptions = [];
