@@ -335,7 +335,7 @@ assert.deepStrictEqual(calculateWager(300, 0), {
 });
 
 const originalRandomForDiceTest = Math.random;
-const expertSixChance = Math.sqrt(0.35);
+const expertSixChance = Math.sqrt(0.25);
 try {
   for (const [level, sixThreshold] of [
     ['expert', expertSixChance - 0.001],
@@ -359,7 +359,7 @@ try {
   assert.notStrictEqual(rollDiceForCurrentPlayer({
     game: engine.createGame(['red', 'yellow']),
     seats: [{ color: 'red', isBot: true, level: 'expert' }],
-  }), 6, 'expert should have a 35% chance of double six across two dice');
+  }), 6, 'expert per-die six chance should produce a 25% double six chance across two dice');
 
   Math.random = () => 0.5;
   assert.notStrictEqual(rollDiceForCurrentPlayer({
@@ -472,7 +472,7 @@ try {
     assert.deepStrictEqual(expertIndependentPairRoom.rolledDice, expectedDice);
     if (expertIndependentPairRoom.timer) clearTimeout(expertIndependentPairRoom.timer);
   }
-  console.log('PASS: Expert has a 35% double-six chance on independent non-forced rolls');
+  console.log('PASS: Expert has a 25% double-six chance on independent non-forced rolls');
 
   const forcedCapturePairGame = engine.createGame(['red', 'yellow']);
   forcedCapturePairGame.tokens.red[0] = 10;
@@ -1113,6 +1113,27 @@ assert.strictEqual(room.game.winner, 'red');
 assert.strictEqual(room.phase, 'over');
 assert.deepStrictEqual(room.usedDiceIds, [room.lastMove.diceId]);
 console.log('PASS: autoAct uses turn planning to finish a multi-dice winning turn');
+
+const noMoveRoom = {
+  id: 'auto-act-no-move-test',
+  game: engine.createGame(['red', 'yellow']),
+  phase: 'move',
+  diceOptions: [],
+  validMoves: [0],
+  seats: [
+    { color: 'red', name: 'Bot', isBot: true, level: 'expert' },
+    { color: 'yellow', name: 'Player', isBot: false, level: 'medium' },
+  ],
+  timer: null,
+  deadline: null,
+  bonusTurn: false,
+};
+autoAct(io, noMoveRoom);
+assert.strictEqual(noMoveRoom.phase, 'skip');
+assert.deepStrictEqual(noMoveRoom.validMoves, []);
+assert.ok(noMoveRoom.timer, 'a move phase with no usable dice should schedule a turn pass');
+clearTimeout(noMoveRoom.timer);
+console.log('PASS: bot turn advances when a move phase has no usable dice');
 
 async function testCaptureBonusRollsBothDice() {
   const captureGame = engine.createGame(['red', 'yellow']);

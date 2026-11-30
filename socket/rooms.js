@@ -36,7 +36,7 @@ const GAME_CHAT_ENABLED = false;
 const MIN_BET = 30;
 const HUMAN_PAIR_SIX_CHANCE = 0.26;
 const HUMAN_SIX_CHANCE = 1 - Math.sqrt(1 - HUMAN_PAIR_SIX_CHANCE);
-const EXPERT_DOUBLE_SIX_CHANCE = 0.35;
+const EXPERT_DOUBLE_SIX_CHANCE = 0.25;
 const BOT_SIX_CHANCE = {
   expert: Math.sqrt(EXPERT_DOUBLE_SIX_CHANCE),
   hard: 0.5,
@@ -493,6 +493,11 @@ function autoAct(io, room) {
     rollCaptureBonusDice(io, room);
   } else if (room.phase === 'move') {
     const seat = seatOf(room, room.game.turn);
+    room.diceOptions = (room.diceOptions || []).map((option) => ({
+      ...option,
+      moves: engine.getValidMoves(room.game, room.game.turn, option.value),
+    }));
+    room.validMoves = [...new Set(room.diceOptions.flatMap((option) => option.moves))];
 
     const best = chooseTurnMove(
       room.game,
@@ -500,10 +505,24 @@ function autoAct(io, room) {
       room.diceOptions,
       seat?.level || 'expert'
     );
+    const selectedOption = best
+      && room.diceOptions.find((option) =>
+        option.id === best.id && option.moves.includes(best.tokenIdx)
+      );
 
-    if (best) {
+    if (selectedOption) {
       doMove(io, room, best.tokenIdx, best.id);
+      return;
     }
+
+    const fallbackOption = room.diceOptions.find((option) => option.moves.length > 0);
+    if (fallbackOption) {
+      console.error(`Bot planner returned no legal move in room ${room.id}; using a legal fallback.`);
+      doMove(io, room, fallbackOption.moves[0], fallbackOption.id);
+      return;
+    }
+
+    showRollMoves(io, room);
   }
 }
 

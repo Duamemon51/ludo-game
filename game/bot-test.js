@@ -71,6 +71,24 @@ assert.deepStrictEqual(
 );
 console.log('PASS: expert moves a safe token when no alternative move exists');
 
+// Before a first capture, prefer reaching safety over an unsafe lap around the track.
+s = engine.createGame(['red', 'yellow']);
+s.tokens.red = [49, 20, -1, -1];
+assert.deepStrictEqual(
+  chooseTurnMove(s, 'red', [{ id: 0, value: 3 }], 'expert'),
+  { tokenIdx: 0, id: 0 }
+);
+console.log('PASS: expert prefers a safe landing before its first capture');
+
+// Avoid wrapping past the home entrance when another token can advance without a lap.
+s = engine.createGame(['red', 'yellow']);
+s.tokens.red = [48, 20, -1, -1];
+assert.deepStrictEqual(
+  chooseTurnMove(s, 'red', [{ id: 0, value: 5 }], 'expert'),
+  { tokenIdx: 1, id: 0 }
+);
+console.log('PASS: expert avoids an unnecessary lap before its first capture');
+
 // Capturing takes priority over keeping the token on a safe square.
 s = engine.createGame(['red', 'yellow']);
 s.tokens.red = [0, 22, -1, -1];

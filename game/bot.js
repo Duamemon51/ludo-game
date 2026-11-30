@@ -732,7 +732,9 @@ function chooseTurnMove(
   const captureMoveKeys = new Set();
   const priorityMoveKeys = new Set();
   const baseOpeningMoveKeys = new Set();
+  const safeLandingMoveKeys = new Set();
   const safeDepartureMoveKeys = new Set();
+  const lapMoveKeys = new Set();
 
   for (const { id, value } of options) {
     for (const tokenIdx of getValidMoves(state, color, value)) {
@@ -741,6 +743,15 @@ function chooseTurnMove(
       const moveKey = `${id}:${tokenIdx}`;
       const from = state.tokens[color][tokenIdx];
       const to = getMoveDestination(state, color, from, value);
+
+      if (
+        level === 'expert'
+        && to >= 0
+        && to <= LAST_TRACK
+        && SAFE.includes(toAbs(color, to))
+      ) {
+        safeLandingMoveKeys.add(moveKey);
+      }
 
       if (value === 6 && state.tokens[color][tokenIdx] === BASE) {
         baseOpeningMoveKeys.add(moveKey);
@@ -756,6 +767,18 @@ function chooseTurnMove(
         && !SAFE.includes(toAbs(color, to))
       ) {
         safeDepartureMoveKeys.add(moveKey);
+      }
+
+      if (
+        level === 'expert'
+        && state.captures[color] < CAPTURES_TO_UNLOCK_HOME
+        && from >= 0
+        && from <= LAST_TRACK
+        && from + value > LAST_TRACK
+        && to <= LAST_TRACK
+        && !SAFE.includes(toAbs(color, to))
+      ) {
+        lapMoveKeys.add(moveKey);
       }
 
       if (result.captured.length > 0) {
@@ -922,9 +945,19 @@ function chooseTurnMove(
       baseOpeningMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
     )
     : [];
+  const safeLandingCandidates = level === 'expert'
+    ? allCandidates.filter(({ firstMove }) =>
+      safeLandingMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
+    )
+    : [];
   const safeHoldingCandidates = level === 'expert' && safeDepartureMoveKeys.size > 0
     ? allCandidates.filter(({ firstMove }) =>
       !safeDepartureMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
+    )
+    : [];
+  const noLapCandidates = level === 'expert' && lapMoveKeys.size > 0
+    ? allCandidates.filter(({ firstMove }) =>
+      !lapMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
     )
     : [];
   const candidates = winningCandidates.length > 0
@@ -937,8 +970,12 @@ function chooseTurnMove(
     ? priorityCandidates
     : baseOpeningCandidates.length > 0
     ? baseOpeningCandidates
+    : safeLandingCandidates.length > 0
+    ? safeLandingCandidates
     : safeHoldingCandidates.length > 0
     ? safeHoldingCandidates
+    : noLapCandidates.length > 0
+    ? noLapCandidates
     : allCandidates;
   const strength = state.tokensToWin === 1
     ? QUICK_LEVEL_STRENGTH[level]
