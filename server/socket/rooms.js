@@ -86,6 +86,12 @@ function canStartPrivateRoom(mode, playerCount) {
     : mode === 4 && playerCount >= 2 && playerCount <= 4;
 }
 
+function assignBotSixCooldown(seat) {
+  seat.sixCooldown = seat.level === 'medium'
+    ? 1
+    : Math.random() < 0.5 ? 1 : 2;
+}
+
 // ---------- Friend rooms (private lobbies) ----------
 
 const lobbies = new Map();
@@ -208,27 +214,7 @@ function cloneGameState(game) {
   };
 }
 
-function canCaptureWithDice(game, color, diceValues) {
-  function search(state, remaining) {
-    for (let index = 0; index < remaining.length; index++) {
-      const dice = remaining[index];
-      for (const tokenIdx of engine.getValidMoves(state, color, dice)) {
-        const next = cloneGameState(state);
-        const result = engine.applyMove(next, color, tokenIdx, dice);
-        if (result.captured.length > 0) return true;
-
-        const nextRemaining = remaining.filter((_, remainingIndex) => remainingIndex !== index);
-        if (search(next, nextRemaining)) return true;
-      }
-    }
-
-    return false;
-  }
-
-  return search(game, diceValues);
-}
-
-function rollDiceForCurrentPlayer(room, forcedDice = null) {
+function rollDiceForCurrentPlayer(room, forcedDice = null, rollContext = null) {
   const seat = seatOf(room, room.game.turn);
   if (!seat?.isBot) {
     if (Math.random() < HUMAN_SIX_CHANCE) return 6;
@@ -236,27 +222,23 @@ function rollDiceForCurrentPlayer(room, forcedDice = null) {
   }
   const sixChance = BOT_SIX_CHANCE[seat.level];
   if (sixChance === undefined || sixChance === null) return engine.rollDice();
+  const sixCooldown = rollContext?.sixCooldown ?? seat.sixCooldown ?? 0;
   const expertSixCooldown = seat.level === 'expert'
-    ? Math.max(0, seat.sixCooldown || 0)
+    ? Math.max(0, sixCooldown)
     : 0;
   const hardMediumSixCooldown = ['hard', 'medium'].includes(seat.level)
-    ? Math.max(0, seat.sixCooldown || 0)
+    ? Math.max(0, sixCooldown)
     : 0;
   const finishBotRoll = (value) => {
     if (['expert', 'hard', 'medium'].includes(seat.level)) {
       if (value === 6) {
-        seat.sixCooldown = seat.level === 'medium'
-          ? 1
-          : seat.level === 'hard'
-            ? (Math.random() < 0.5 ? 1 : 2)
-            : (Math.random() < 0.5 ? 1 : 2);
+        if (!rollContext?.deferCooldown) assignBotSixCooldown(seat);
       } else if (
         room.phase === 'roll'
         && (expertSixCooldown > 0 || hardMediumSixCooldown > 0)
+        && !rollContext?.deferCooldown
       ) {
-        seat.sixCooldown = Math.max(0, (seat.level === 'expert'
-          ? expertSixCooldown
-          : hardMediumSixCooldown) - 1);
+        seat.sixCooldown = Math.max(0, sixCooldown - 1);
       }
     }
     return value;
@@ -264,14 +246,6 @@ function rollDiceForCurrentPlayer(room, forcedDice = null) {
 
   if (forcedDice !== null) return finishBotRoll(forcedDice);
 
-  const consecutiveSixes = (
-    room.phase === 'bonus-roll'
-    && room.rolledDice.slice(-2).length === 2
-    && room.rolledDice.slice(-2).every((value) => value === 6)
-  ) || (
-    room.phase === 'capture-roll'
-    && room.captureBonusSixes >= 2
-  );
   const afterSix = (
     room.phase === 'bonus-roll'
     && room.rolledDice[room.rolledDice.length - 1] === 6
@@ -279,7 +253,7 @@ function rollDiceForCurrentPlayer(room, forcedDice = null) {
     room.phase === 'capture-roll'
     && room.captureBonusSixes >= 1
   );
-  const adjustedSixChance = consecutiveSixes
+  const adjustedSixChance = rollContext?.forceNoSix
     || expertSixCooldown > 0
     || hardMediumSixCooldown > 0
     ? 0
@@ -297,7 +271,7 @@ function rollDiceForCurrentPlayer(room, forcedDice = null) {
       seat.color,
       seat.level === 'expert'
         ? 6
-        : consecutiveSixes || hardMediumSixCooldown > 0
+        : hardMediumSixCooldown > 0
         ? 5
         : 6
     );
@@ -334,13 +308,42 @@ function rollDiceForCurrentPlayer(room, forcedDice = null) {
 
 function rollDicePairForCurrentPlayer(room) {
   const seat = seatOf(room, room.game.turn);
+  const botCooldown = seat?.isBot && BOT_SIX_CHANCE[seat.level] !== undefined
+    ? Math.max(0, seat.sixCooldown || 0)
+    : null;
+  const rollContext = botCooldown === null
+    ? null
+    : { sixCooldown: botCooldown, deferCooldown: true };
   const capturePair = seat?.level === 'expert'
     ? findCaptureDicePair(room.game, seat.color)
     : null;
 
-  return capturePair
-    ? capturePair.map((dice) => rollDiceForCurrentPlayer(room, dice))
-    : [rollDiceForCurrentPlayer(room), rollDiceForCurrentPlayer(room)];
+  let dice;
+  if (capturePair) {
+    dice = capturePair.map((value) => rollDiceForCurrentPlayer(room, value, rollContext));
+  } else if (seat?.level === 'expert' && room.phase === 'roll' && botCooldown === 0) {
+    dice = Math.random() < BOT_SIX_CHANCE.expert
+      ? [6, 6]
+      : [
+        rollDiceForCurrentPlayer(room, null, { ...rollContext, forceNoSix: true }),
+        rollDiceForCurrentPlayer(room, null, { ...rollContext, forceNoSix: true }),
+      ];
+  } else {
+    dice = [
+      rollDiceForCurrentPlayer(room, null, rollContext),
+      rollDiceForCurrentPlayer(room, null, rollContext),
+    ];
+  }
+
+  if (rollContext) {
+    if (dice.includes(6)) {
+      assignBotSixCooldown(seat);
+    } else if (room.phase === 'roll' && botCooldown > 0) {
+      seat.sixCooldown = botCooldown - 1;
+    }
+  }
+
+  return dice;
 }
 
 function pickBotName(usedNames, level = 'expert') {
@@ -489,26 +492,6 @@ function autoAct(io, room) {
   }
 }
 
-function forfeitTurnAfterThreeSixes(io, room, color) {
-  const seat = seatOf(room, color);
-  room.diceOptions = [];
-  room.pendingDiceOptions = [];
-  room.captureDiceOptions = [];
-  room.validMoves = [];
-  room.phase = 'skip';
-  room.deadline = null;
-  io.to(room.id).emit('notice', {
-    title: 'Turn forfeited',
-    message: `Three consecutive sixes. ${(seat.baseName || seat.name)}'s turn has been forfeited.`,
-    type: 'warning',
-  });
-  broadcast(io, room);
-  room.timer = setTimeout(() => {
-    advanceTurn(room);
-    startTurn(io, room);
-  }, SKIP_MS);
-}
-
 function doRoll(io, room) {
   const color = room.game.turn;
   const rolledDice = rollDicePairForCurrentPlayer(room);
@@ -522,9 +505,7 @@ function doRoll(io, room) {
   room.diceOptions = [];
   room.validMoves = [];
 
-  const expertCaptureAvailable = seatOf(room, color)?.level === 'expert'
-    && canCaptureWithDice(room.game, color, rolledDice);
-  if (rolledDice.every((value) => value === 6) && !expertCaptureAvailable) {
+  if (rolledDice.every((value) => value === 6)) {
     room.doubleRoll = true;
     room.phase = 'bonus-roll';
     schedule(io, room);
@@ -566,19 +547,7 @@ function rollBonusDice(io, room) {
   room.deadline = null;
   broadcast(io, room);
   room.timer = setTimeout(() => {
-    const expertCaptureAvailable = seatOf(room, color)?.level === 'expert'
-      && canCaptureWithDice(
-        room.game,
-        color,
-        room.pendingDiceOptions.map((option) => option.value)
-      );
-    if (bonusDice.every((value) => value === 6) && !expertCaptureAvailable) {
-      const lastThreeDice = room.rolledDice.slice(-3);
-      if (lastThreeDice.length === 3 && lastThreeDice.every((value) => value === 6)) {
-        forfeitTurnAfterThreeSixes(io, room, color);
-        return;
-      }
-
+    if (bonusDice.every((value) => value === 6)) {
       room.phase = 'bonus-roll';
       schedule(io, room);
       broadcast(io, room);
@@ -870,32 +839,14 @@ function rollCaptureBonusDice(io, room) {
   room.deadline = null;
   broadcast(io, room);
   room.timer = setTimeout(() => {
-    const expertCaptureAvailable = seatOf(room, color)?.level === 'expert'
-      && canCaptureWithDice(
-        room.game,
-        color,
-        room.pendingDiceOptions.map((option) => option.value)
-      );
     if (bonusDice.every((value) => value === 6)) {
       room.captureBonusSixes = (room.captureBonusSixes || 0) + bonusDice.length;
-      const lastThreeDice = room.rolledDice.slice(-3);
-      if (
-        lastThreeDice.length === 3
-        && lastThreeDice.every((value) => value === 6)
-        && !expertCaptureAvailable
-      ) {
-        forfeitTurnAfterThreeSixes(io, room, color);
-        return;
-      }
-
-      if (!expertCaptureAvailable) {
-        room.captureDiceOptions = room.pendingDiceOptions;
-        room.pendingDiceOptions = [];
-        room.phase = 'capture-roll';
-        schedule(io, room);
-        broadcast(io, room);
-        return;
-      }
+      room.captureDiceOptions = room.pendingDiceOptions;
+      room.pendingDiceOptions = [];
+      room.phase = 'capture-roll';
+      schedule(io, room);
+      broadcast(io, room);
+      return;
     }
 
     room.captureBonusSixes = 0;

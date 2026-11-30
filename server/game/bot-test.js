@@ -53,16 +53,17 @@ assert.deepStrictEqual(
 );
 console.log("PASS: expert prioritizes capturing the opponent's most advanced token");
 
-// Expert takes a legal capture over a non-winning move into home.
+// Expert can reject a capture that exposes an advanced token to several opponents.
 s = engine.createGame(['red', 'yellow']);
 s.captures.red = engine.CAPTURES_TO_UNLOCK_HOME;
-s.tokens.red = [2, 54, -1, -1];
-s.tokens.yellow[0] = 31;
-assert.deepStrictEqual(
-  chooseTurnMove(s, 'red', [{ id: 0, value: 1 }, { id: 1, value: 3 }], 'expert'),
-  { tokenIdx: 0, id: 1 }
+s.tokens.red = [44, 15, -1, -1];
+s.tokens.yellow = [24, 18, 19, 20];
+assert.notStrictEqual(
+  chooseTurnMove(s, 'red', [{ id: 0, value: 6 }], 'expert').tokenIdx,
+  0,
+  'expert should avoid the capture when opponents can likely send its advanced token home'
 );
-console.log('PASS: expert always captures when a legal capture is available');
+console.log('PASS: expert weighs capture reward against counter-capture risk');
 
 // Expert can use both dice in sequence to reach and capture a target seven spaces away.
 s = engine.createGame(['red', 'yellow']);
@@ -102,6 +103,16 @@ assert.ok(
   'expert reply evaluation should heavily penalize an opponent winning next turn'
 );
 console.log('PASS: expert evaluates opponent replies and imminent wins');
+
+// Expert detects a capture that needs both dice to reach the target.
+s = engine.createGame(['red', 'yellow']);
+s.tokens.red[0] = 38;
+s.tokens.yellow[0] = 0;
+assert.ok(
+  evaluateExpertTurnReply(s, 'red') < evaluateExpertReply(s, 'red'),
+  'expert should account for an opponent reaching a target with both dice'
+);
+console.log('PASS: expert evaluates opponent captures that need both dice');
 
 // Expert accounts for chained captures during an opponent's bonus turns.
 s = engine.createGame(['red', 'yellow']);
@@ -164,7 +175,7 @@ try {
 }
 console.log('PASS: hard and expert use the same deterministic search plan');
 
-// Hard and expert choose the best-scored plan; lower levels retain some randomness.
+// Medium and above choose the best-scored plan; easy and takeover retain randomness.
 const quickGame = engine.createGame(['red', 'yellow'], { tokensToWin: 1 });
 quickGame.tokens.red = [0, 1, -1, -1];
 quickGame.tokens.yellow[0] = 0;
@@ -185,7 +196,7 @@ try {
       `Quick ${level} should select the best-scored plan at its configured threshold`
     );
     Math.random = () => 0.999;
-    const expectedTokenIdx = ['expert', 'hard'].includes(level) ? 1 : 0;
+    const expectedTokenIdx = ['expert', 'hard', 'medium'].includes(level) ? 1 : 0;
     assert.deepStrictEqual(
       chooseTurnMove(normalGame, 'red', [{ id: 0, value: 1 }], level),
       { tokenIdx: expectedTokenIdx, id: 0 },
@@ -195,7 +206,7 @@ try {
 } finally {
   Math.random = originalRandomForQuickTest;
 }
-console.log('PASS: hard and expert select the best plan while lower levels retain randomness');
+console.log('PASS: medium and above select the best plan while easy and takeover retain randomness');
 
 // Test 3: bot returns null when it has no moves
 s = engine.createGame(['red', 'yellow']);
