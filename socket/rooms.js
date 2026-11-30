@@ -253,16 +253,17 @@ function rollDiceForCurrentPlayer(room, forcedDice = null, rollContext = null) {
 
   if (forcedDice !== null) return finishBotRoll(forcedDice);
 
+  const lastMoveWasSix = room.lastMove?.color === seat.color && room.lastMove?.dice === 6;
   const afterSix = (
     room.phase === 'bonus-roll'
-    && room.rolledDice[room.rolledDice.length - 1] === 6
+    && (room.rolledDice[room.rolledDice.length - 1] === 6 || lastMoveWasSix)
   ) || (
     room.phase === 'capture-roll'
-    && room.captureBonusSixes >= 1
+    && (room.captureBonusSixes >= 1 || lastMoveWasSix)
   );
   const adjustedSixChance = hardMediumSixCooldown > 0
     ? 0
-    : afterSix && seat.level !== 'expert' ? sixChance * 0.25 : sixChance;
+    : afterSix ? sixChance * 0.25 : sixChance;
 
   const canForceCapture = seat.level === 'expert'
     || (

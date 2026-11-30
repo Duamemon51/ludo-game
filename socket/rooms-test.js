@@ -373,13 +373,21 @@ try {
     seats: [{ color: 'red', isBot: true, level: 'medium' }],
   }), 6, 'medium six chance should be 30%');
 
-  Math.random = () => 0.15;
+  Math.random = () => 0.1;
   assert.strictEqual(rollDiceForCurrentPlayer({
     game: engine.createGame(['red', 'yellow']),
     seats: [{ color: 'red', isBot: true, level: 'expert' }],
     phase: 'bonus-roll',
     rolledDice: [6],
-  }), 6, 'bot should sometimes roll 6 on an extra roll');
+  }), 6, 'expert should sometimes roll 6 on a cooled bonus roll');
+
+  Math.random = () => 0.15;
+  assert.notStrictEqual(rollDiceForCurrentPlayer({
+    game: engine.createGame(['red', 'yellow']),
+    seats: [{ color: 'red', isBot: true, level: 'expert' }],
+    phase: 'bonus-roll',
+    rolledDice: [6],
+  }), 6, 'expert should reduce the six chance after a six');
 
   Math.random = () => 0;
   assert.strictEqual(rollDiceForCurrentPlayer({
@@ -389,13 +397,21 @@ try {
     rolledDice: [6, 6],
   }), 6, 'bot may continue rolling sixes after a double-six bonus');
 
-  Math.random = () => 0.15;
+  Math.random = () => 0.1;
   assert.strictEqual(rollDiceForCurrentPlayer({
     game: engine.createGame(['red', 'yellow']),
     seats: [{ color: 'red', isBot: true, level: 'expert' }],
     phase: 'capture-roll',
     captureBonusSixes: 1,
-  }), 6, 'bot should sometimes roll 6 on a capture bonus roll');
+  }), 6, 'expert should sometimes roll 6 on a cooled capture bonus roll');
+
+  Math.random = () => 0.15;
+  assert.notStrictEqual(rollDiceForCurrentPlayer({
+    game: engine.createGame(['red', 'yellow']),
+    seats: [{ color: 'red', isBot: true, level: 'expert' }],
+    phase: 'capture-roll',
+    captureBonusSixes: 1,
+  }), 6, 'expert should reduce the six chance after a capture-bonus six');
 
   Math.random = () => 0;
   assert.strictEqual(rollDiceForCurrentPlayer({
@@ -420,10 +436,11 @@ try {
   );
   expertCooldownRoom.phase = 'bonus-roll';
   expertCooldownRoom.rolledDice = [6];
+  Math.random = () => 0.1;
   assert.strictEqual(
     rollDiceForCurrentPlayer(expertCooldownRoom),
     6,
-    'expert should retain its per-die six chance on bonus rolls'
+    'expert bonus roll should keep the reduced chance after a six'
   );
 
   const captureGame = engine.createGame(['red', 'yellow']);

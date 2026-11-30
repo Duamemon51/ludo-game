@@ -776,7 +776,6 @@ function chooseTurnMove(
         && from <= LAST_TRACK
         && from + value > LAST_TRACK
         && to <= LAST_TRACK
-        && !SAFE.includes(toAbs(color, to))
       ) {
         lapMoveKeys.add(moveKey);
       }
@@ -812,7 +811,13 @@ function chooseTurnMove(
   // Keep the best complete-turn plan for each possible first move.
   const candidateMap = new Map();
 
-  function saveCandidate(firstMove, value, isWinningPlan = false, hasCapture = false) {
+  function saveCandidate(
+    firstMove,
+    value,
+    isWinningPlan = false,
+    hasCapture = false,
+    homeStopViolation = false
+  ) {
     if (!firstMove) return;
 
     const key = `${firstMove.id}:${firstMove.tokenIdx}`;
@@ -830,6 +835,13 @@ function chooseTurnMove(
       || (
         isWinningPlan === existing.isWinningPlan
         && hasCapture === existing.hasCapture
+        && !homeStopViolation
+        && existing.homeStopViolation
+      )
+      || (
+        isWinningPlan === existing.isWinningPlan
+        && hasCapture === existing.hasCapture
+        && homeStopViolation === existing.homeStopViolation
         && value > existing.value
       )
     ) {
@@ -838,11 +850,19 @@ function chooseTurnMove(
         value,
         isWinningPlan,
         hasCapture,
+        homeStopViolation,
       });
     }
   }
 
-  function search(current, remaining, firstMove, tacticalScore, capturedInPlan = false) {
+  function search(
+    current,
+    remaining,
+    firstMove,
+    tacticalScore,
+    capturedInPlan = false,
+    homeStopViolationInPlan = false
+  ) {
     if (current.winner) {
       saveCandidate(
         firstMove,
@@ -850,7 +870,8 @@ function chooseTurnMove(
           ? 100000 + tacticalScore
           : -100000 + tacticalScore,
         current.winner === color,
-        capturedInPlan
+        capturedInPlan,
+        homeStopViolationInPlan
       );
 
       return;
@@ -874,7 +895,8 @@ function chooseTurnMove(
           firstMove,
           getPlanPositionValue(current) + tacticalScore,
           false,
-          capturedInPlan
+          capturedInPlan,
+          homeStopViolationInPlan
         );
       }
 
@@ -896,6 +918,17 @@ function chooseTurnMove(
         id: choice.id,
       };
       const nextCapturedInPlan = capturedInPlan || result.captured.length > 0;
+      const from = current.tokens[color][choice.tokenIdx];
+      const hasOtherTokenMove = choices.some(
+        (otherChoice) => otherChoice.tokenIdx !== choice.tokenIdx
+      );
+      const violatesHomeStopPreference = (
+        current.captures[color] < CAPTURES_TO_UNLOCK_HOME
+        && from >= LAST_TRACK - 1
+        && from <= LAST_TRACK
+        && hasOtherTokenMove
+        && result.captured.length === 0
+      );
 
       const moveScore = scoreMove(
         current,
@@ -913,7 +946,8 @@ function chooseTurnMove(
         nextRemaining,
         nextFirstMove,
         tacticalScore + moveScore * 0.15,
-        nextCapturedInPlan
+        nextCapturedInPlan,
+        homeStopViolationInPlan || violatesHomeStopPreference
       );
     }
   }
@@ -945,9 +979,13 @@ function chooseTurnMove(
       baseOpeningMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
     )
     : [];
+  const homeStopRespectingCandidates = level === 'expert'
+    ? allCandidates.filter(({ homeStopViolation }) => !homeStopViolation)
+    : [];
   const safeLandingCandidates = level === 'expert'
     ? allCandidates.filter(({ firstMove }) =>
       safeLandingMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
+      && !lapMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
     )
     : [];
   const safeHoldingCandidates = level === 'expert' && safeDepartureMoveKeys.size > 0
@@ -960,6 +998,12 @@ function chooseTurnMove(
       !lapMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
     )
     : [];
+  const safeLapCandidates = level === 'expert'
+    ? allCandidates.filter(({ firstMove }) => {
+      const key = `${firstMove.id}:${firstMove.tokenIdx}`;
+      return safeLandingMoveKeys.has(key) && lapMoveKeys.has(key);
+    })
+    : [];
   const candidates = winningCandidates.length > 0
     ? winningCandidates
     : immediateCaptureCandidates.length > 0
@@ -970,12 +1014,16 @@ function chooseTurnMove(
     ? priorityCandidates
     : baseOpeningCandidates.length > 0
     ? baseOpeningCandidates
+    : homeStopRespectingCandidates.length > 0
+    ? homeStopRespectingCandidates
     : safeLandingCandidates.length > 0
     ? safeLandingCandidates
     : safeHoldingCandidates.length > 0
     ? safeHoldingCandidates
     : noLapCandidates.length > 0
     ? noLapCandidates
+    : safeLapCandidates.length > 0
+    ? safeLapCandidates
     : allCandidates;
   const strength = state.tokensToWin === 1
     ? QUICK_LEVEL_STRENGTH[level]

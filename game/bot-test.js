@@ -71,14 +71,23 @@ assert.deepStrictEqual(
 );
 console.log('PASS: expert moves a safe token when no alternative move exists');
 
-// Before a first capture, prefer reaching safety over an unsafe lap around the track.
+// Prefer reaching a safe square without wrapping around the track.
 s = engine.createGame(['red', 'yellow']);
-s.tokens.red = [49, 20, -1, -1];
+s.tokens.red = [7, 30, -1, -1];
 assert.deepStrictEqual(
-  chooseTurnMove(s, 'red', [{ id: 0, value: 3 }], 'expert'),
+  chooseTurnMove(s, 'red', [{ id: 0, value: 1 }], 'expert'),
   { tokenIdx: 0, id: 0 }
 );
-console.log('PASS: expert prefers a safe landing before its first capture');
+console.log('PASS: expert prefers a safe landing without wrapping around');
+
+// A safe square reached by wrapping should not lure the bot away from another open token.
+s = engine.createGame(['red', 'yellow']);
+s.tokens.red = [47, 20, -1, -1];
+assert.deepStrictEqual(
+  chooseTurnMove(s, 'red', [{ id: 0, value: 5 }], 'expert'),
+  { tokenIdx: 1, id: 0 }
+);
+console.log('PASS: expert avoids a safe-square lap when another token can move');
 
 // Avoid wrapping past the home entrance when another token can advance without a lap.
 s = engine.createGame(['red', 'yellow']);
@@ -88,6 +97,19 @@ assert.deepStrictEqual(
   { tokenIdx: 1, id: 0 }
 );
 console.log('PASS: expert avoids an unnecessary lap before its first capture');
+
+// If another open token can move, keep a token stopped at the locked home entrance there.
+s = engine.createGame(['red', 'yellow']);
+s.tokens.red = [51, 0, 20, 30];
+const homeStopMove = chooseTurnMove(
+  s,
+  'red',
+  [{ id: 0, value: 5 }],
+  'expert'
+);
+assert.ok(homeStopMove);
+assert.notStrictEqual(homeStopMove.tokenIdx, 0);
+console.log('PASS: expert moves another open token instead of leaving a locked home stop');
 
 // Capturing takes priority over keeping the token on a safe square.
 s = engine.createGame(['red', 'yellow']);
