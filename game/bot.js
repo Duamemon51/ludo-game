@@ -22,7 +22,7 @@ const EXPERT_MS = Number(process.env.LUDO_BOT_MS) || 350;
 const LEVEL_STRENGTH = {
   expert: 1,
   hard: 1,
-  medium: 0.75,
+  medium: 1,
   easy: 0.25,
   takeover: 0.10,
 };
@@ -30,7 +30,7 @@ const LEVEL_STRENGTH = {
 const QUICK_LEVEL_STRENGTH = {
   expert: 1,
   hard: 1,
-  medium: 0.75,
+  medium: 1,
   easy: 0.23,
   takeover: 0.10,
 };
@@ -38,7 +38,7 @@ const QUICK_LEVEL_STRENGTH = {
 const NORMAL_LEVEL_STRENGTH = {
   expert: 1,
   hard: 1,
-  medium: 0.75,
+  medium: 1,
   easy: 0.25,
   takeover: 0.10,
 };
@@ -401,69 +401,126 @@ function evaluateExpertReply(state, me) {
   return worstReply;
 }
 
-function evaluateExpertBonusMoves(state, opponent, me, remainingBonusMoves) {
-  let expectedReply = 0;
+// Weighted representatives cover dice-total ranges; double-six keeps its exact 1/36 weight.
+const EXPERT_OPPONENT_PAIR_SCENARIOS = [
+  { dice: [1, 2], weight: 3 },
+  { dice: [1, 4], weight: 7 },
+  { dice: [1, 6], weight: 11 },
+  { dice: [3, 6], weight: 9 },
+  { dice: [5, 6], weight: 5 },
+  { dice: [6, 6], weight: 1 },
+];
 
-  for (let dice = 1; dice <= 6; dice++) {
-    const moves = getValidMoves(state, opponent, dice);
-    if (moves.length === 0) {
-      expectedReply += evaluate(state, me);
-      continue;
-    }
-
-    let opponentBest = Infinity;
-    for (const tokenIdx of moves) {
-      const reply = cloneState(state);
-      const { extraTurn } = applyMove(reply, opponent, tokenIdx, dice);
-      let value;
-
-      if (reply.winner === opponent) {
-        value = -100000;
-      } else if (extraTurn && remainingBonusMoves > 1) {
-        value = evaluateExpertBonusMoves(reply, opponent, me, remainingBonusMoves - 1);
-      } else {
-        value = evaluate(reply, me);
-      }
-
-      opponentBest = Math.min(opponentBest, value);
-    }
-    expectedReply += opponentBest;
-  }
-
-  return expectedReply / 6;
-}
+// Sample non-double bonus pairs; the separate double-six branch keeps its exact 1/36 weight.
+const EXPERT_BONUS_PAIR_SAMPLES = [
+  [1, 1],
+  [2, 3],
+  [3, 4],
+  [4, 5],
+  [5, 6],
+  [1, 6],
+];
 
 function evaluateExpertTurnReply(state, me) {
   const opponents = state.colors.filter((color) => color !== me);
   if (opponents.length === 0) return evaluate(state, me);
 
+  const positionKey = (current) => current.colors.map((color) =>
+    `${current.captures[color]}:${current.tokens[color].join(',')}`
+  ).join(';') + `|${current.winner || ''}`;
+
   let worstReply = Infinity;
 
   for (const opponent of opponents) {
-    let expectedReply = 0;
+    const planCache = new Map();
+    const bonusCache = new Map();
 
-    for (let dice = 1; dice <= 6; dice++) {
-      const moves = getValidMoves(state, opponent, dice);
-      if (moves.length === 0) {
-        expectedReply += evaluate(state, me);
-        continue;
+    function planOpponentDice(current, remainingDice) {
+      if (current.winner) {
+        return current.winner === me ? 100000 : -100000;
       }
 
-      let opponentBest = Infinity;
-      for (const tokenIdx of moves) {
-        const reply = cloneState(state);
-        const { extraTurn } = applyMove(reply, opponent, tokenIdx, dice);
-        const value = reply.winner === opponent
-          ? -100000
-          : extraTurn
-            ? evaluateExpertBonusMoves(reply, opponent, me, 2)
-            : evaluate(reply, me);
-        opponentBest = Math.min(opponentBest, value);
+      const diceKey = remainingDice.slice().sort((a, b) => a - b).join(',');
+      const key = `${positionKey(current)}|${diceKey}`;
+      if (planCache.has(key)) return planCache.get(key);
+
+      let bestReply = Infinity;
+      let hasMove = false;
+
+      for (let dieIndex = 0; dieIndex < remainingDice.length; dieIndex++) {
+        const die = remainingDice[dieIndex];
+        for (const tokenIdx of getValidMoves(current, opponent, die)) {
+          hasMove = true;
+          const next = cloneState(current);
+          const result = applyMove(next, opponent, tokenIdx, die);
+          let value;
+
+          if (next.winner === opponent) {
+            value = -100000;
+          } else {
+            const nextDice = remainingDice.filter((_, index) => index !== dieIndex);
+            value = result.captured.length > 0 || result.reachedFinish
+              ? rollOpponentBonusPair(next, nextDice, 1)
+              : planOpponentDice(next, nextDice);
+          }
+
+          bestReply = Math.min(bestReply, value);
+        }
       }
-      expectedReply += opponentBest;
+
+      const value = hasMove ? bestReply : evaluate(current, me);
+      planCache.set(key, value);
+      return value;
     }
 
-    worstReply = Math.min(worstReply, expectedReply / 6);
+    function bestOpponentMove(current, availableDice) {
+      let bestReply = Infinity;
+      let hasMove = false;
+      for (const die of availableDice) {
+        for (const tokenIdx of getValidMoves(current, opponent, die)) {
+          hasMove = true;
+          const next = cloneState(current);
+          applyMove(next, opponent, tokenIdx, die);
+          const value = next.winner === opponent
+            ? -100000
+            : evaluate(next, me);
+          bestReply = Math.min(bestReply, value);
+        }
+      }
+      return hasMove ? bestReply : evaluate(current, me);
+    }
+
+    function rollOpponentBonusPair(current, remainingDice, chainedRollsRemaining) {
+      const diceKey = remainingDice.slice().sort((a, b) => a - b).join(',');
+      const key = `${positionKey(current)}|${diceKey}|${chainedRollsRemaining}`;
+      if (bonusCache.has(key)) return bonusCache.get(key);
+
+      const sampledReply = EXPERT_BONUS_PAIR_SAMPLES.reduce((total, [firstDie, secondDie]) =>
+        total + bestOpponentMove(
+          current,
+          [...remainingDice, firstDie, secondDie]
+        ), 0);
+      const doubleSixDice = [...remainingDice, 6, 6];
+      const doubleSixValue = chainedRollsRemaining > 0
+        ? rollOpponentBonusPair(current, doubleSixDice, chainedRollsRemaining - 1)
+        : bestOpponentMove(current, doubleSixDice);
+      const value = (
+        (sampledReply / EXPERT_BONUS_PAIR_SAMPLES.length) * 35
+        + doubleSixValue
+      ) / 36;
+      bonusCache.set(key, value);
+      return value;
+    }
+
+    let expectedReply = 0;
+    for (const { dice, weight } of EXPERT_OPPONENT_PAIR_SCENARIOS) {
+      const value = dice[0] === 6 && dice[1] === 6
+        ? rollOpponentBonusPair(state, dice, 1)
+        : planOpponentDice(state, dice);
+      expectedReply += value * weight;
+    }
+
+    worstReply = Math.min(worstReply, expectedReply / 36);
   }
 
   return worstReply;
@@ -706,13 +763,7 @@ function chooseTurnMove(
   // Keep the best complete-turn plan for each possible first move.
   const candidateMap = new Map();
 
-  function saveCandidate(
-    firstMove,
-    value,
-    isWinningPlan = false,
-    hasCapture = false,
-    firstMoveCaptures = false
-  ) {
+  function saveCandidate(firstMove, value, isWinningPlan = false) {
     if (!firstMove) return;
 
     const key = `${firstMove.id}:${firstMove.tokenIdx}`;
@@ -724,19 +775,6 @@ function chooseTurnMove(
       || (isWinningPlan && !existing.isWinningPlan)
       || (
         isWinningPlan === existing.isWinningPlan
-        && hasCapture
-        && !existing.hasCapture
-      )
-      || (
-        isWinningPlan === existing.isWinningPlan
-        && hasCapture === existing.hasCapture
-        && firstMoveCaptures
-        && !existing.firstMoveCaptures
-      )
-      || (
-        isWinningPlan === existing.isWinningPlan
-        && hasCapture === existing.hasCapture
-        && firstMoveCaptures === existing.firstMoveCaptures
         && value > existing.value
       )
     ) {
@@ -744,29 +782,18 @@ function chooseTurnMove(
         firstMove,
         value,
         isWinningPlan,
-        hasCapture,
-        firstMoveCaptures,
       });
     }
   }
 
-  function search(
-    current,
-    remaining,
-    firstMove,
-    tacticalScore,
-    hasCapture,
-    firstMoveCaptures
-  ) {
+  function search(current, remaining, firstMove, tacticalScore) {
     if (current.winner) {
       saveCandidate(
         firstMove,
         current.winner === color
           ? 100000 + tacticalScore
           : -100000 + tacticalScore,
-        current.winner === color,
-        hasCapture,
-        firstMoveCaptures
+        current.winner === color
       );
 
       return;
@@ -789,9 +816,7 @@ function chooseTurnMove(
         saveCandidate(
           firstMove,
           getPlanPositionValue(current) + tacticalScore,
-          false,
-          hasCapture,
-          firstMoveCaptures
+          false
         );
       }
 
@@ -801,7 +826,7 @@ function chooseTurnMove(
     for (const choice of choices) {
       const next = cloneState(current);
 
-      const result = applyMove(
+      applyMove(
         next,
         color,
         choice.tokenIdx,
@@ -828,9 +853,7 @@ function chooseTurnMove(
         next,
         nextRemaining,
         nextFirstMove,
-        tacticalScore + moveScore * 0.15,
-        hasCapture || result.captured.length > 0,
-        firstMove ? firstMoveCaptures : result.captured.length > 0
+        tacticalScore + moveScore * 0.15
       );
     }
   }
@@ -839,24 +862,14 @@ function chooseTurnMove(
     state,
     options,
     null,
-    0,
-    false,
-    false
+    0
   );
 
   const allCandidates = Array.from(candidateMap.values());
   const winningCandidates = allCandidates.filter(({ isWinningPlan }) => isWinningPlan);
-  const capturingCandidates = allCandidates.filter(({ hasCapture }) => hasCapture);
-  const immediateCapturingCandidates = capturingCandidates.filter(
-    ({ firstMoveCaptures }) => firstMoveCaptures
-  );
   const candidates = winningCandidates.length > 0
     ? winningCandidates
-    : level === 'expert' && capturingCandidates.length > 0
-      ? immediateCapturingCandidates.length > 0
-        ? immediateCapturingCandidates
-        : capturingCandidates
-      : allCandidates;
+    : allCandidates;
   const strength = state.tokensToWin === 1
     ? QUICK_LEVEL_STRENGTH[level]
     : NORMAL_LEVEL_STRENGTH[level];
