@@ -404,37 +404,26 @@ try {
     captureBonusSixes: 2,
   }), 6, 'bot may continue rolling sixes on capture bonus rolls');
 
-  for (const [cooldownRoll, expectedCooldown] of [[0.2, 1], [0.7, 2]]) {
-    const expertSeat = { color: 'red', isBot: true, level: 'expert' };
-    const expertDiceRoom = {
-      game: engine.createGame(['red', 'yellow']),
-      seats: [expertSeat],
-      phase: 'roll',
-      rolledDice: [],
-    };
-    let randomValues = [0.2, cooldownRoll];
-    Math.random = () => randomValues.shift() ?? 0;
-    assert.strictEqual(rollDiceForCurrentPlayer(expertDiceRoom), 6);
-    assert.strictEqual(expertSeat.sixCooldown, expectedCooldown);
-
-    expertDiceRoom.phase = 'bonus-roll';
-    expertDiceRoom.rolledDice = [6];
-    Math.random = () => 0;
-    assert.notStrictEqual(rollDiceForCurrentPlayer(expertDiceRoom), 6);
-    assert.strictEqual(expertSeat.sixCooldown, expectedCooldown, 'same-turn bonus rolls do not consume the gap');
-
-    expertDiceRoom.phase = 'roll';
-    expertDiceRoom.rolledDice = [];
-    for (let remaining = expectedCooldown; remaining > 0; remaining--) {
-      assert.notStrictEqual(rollDiceForCurrentPlayer(expertDiceRoom), 6);
-      assert.strictEqual(expertSeat.sixCooldown, remaining - 1);
-    }
-
-    randomValues = [0.2, 0.2];
-    Math.random = () => randomValues.shift() ?? 0;
-    assert.strictEqual(rollDiceForCurrentPlayer(expertDiceRoom), 6);
-  }
-  console.log('PASS: expert bot randomly spaces sixes by one or two turns');
+  const expertCooldownSeat = { color: 'red', isBot: true, level: 'expert', sixCooldown: 2 };
+  const expertCooldownRoom = {
+    game: engine.createGame(['red', 'yellow']),
+    seats: [expertCooldownSeat],
+    phase: 'roll',
+    rolledDice: [],
+  };
+  Math.random = () => 0.699;
+  assert.strictEqual(
+    rollDiceForCurrentPlayer(expertCooldownRoom),
+    6,
+    'expert should retain its 70% six chance during cooldown'
+  );
+  expertCooldownRoom.phase = 'bonus-roll';
+  expertCooldownRoom.rolledDice = [6];
+  assert.strictEqual(
+    rollDiceForCurrentPlayer(expertCooldownRoom),
+    6,
+    'expert should retain its 70% six chance on bonus rolls'
+  );
 
   const captureGame = engine.createGame(['red', 'yellow']);
   captureGame.captures.red = engine.CAPTURES_TO_UNLOCK_HOME;
@@ -444,7 +433,7 @@ try {
   assert.strictEqual(rollDiceForCurrentPlayer({
     game: captureGame,
     seats: [{ color: 'red', isBot: true, level: 'expert' }],
-  }), 3, 'bot should guarantee the die value needed to capture');
+  }), 3, 'expert should force a die that can capture');
 
   const sixCaptureGame = engine.createGame(['red', 'yellow']);
   sixCaptureGame.captures.red = engine.CAPTURES_TO_UNLOCK_HOME;
@@ -454,67 +443,42 @@ try {
   assert.strictEqual(rollDiceForCurrentPlayer({
     game: sixCaptureGame,
     seats: [{ color: 'red', isBot: true, level: 'expert', sixCooldown: 1 }],
-  }), 6, 'expert should force a capture with 6 despite its six cooldown');
+  }), 6, 'expert should force a capturing six despite its cooldown');
 
-  const expertSixCaptureRoom = {
-    id: 'expert-six-capture-test',
-    game: sixCaptureGame,
-    seats: [{ color: 'red', isBot: true, level: 'expert', sixCooldown: 1 }],
-    phase: 'roll',
-    dice: null,
-    dieRollId: 0,
-    rollId: 0,
-    rolledDice: [],
-    rolledDiceIds: [],
-    usedDiceIds: [],
-    diceOptions: [],
-    validMoves: [],
-    timer: null,
-  };
-  Math.random = () => 0.999;
-  doRoll({ to: () => ({ emit: () => {} }) }, expertSixCaptureRoom);
-  assert.ok(expertSixCaptureRoom.rolledDice.includes(6));
-  assert.strictEqual(expertSixCaptureRoom.phase, 'move');
-  assert.strictEqual(expertSixCaptureRoom.doubleRoll, false);
-  assert.ok(
-    expertSixCaptureRoom.diceOptions.some((option) => option.moves.includes(0)),
-    'expert should retain the forced capture die in a non-double roll'
-  );
-  if (expertSixCaptureRoom.timer) clearTimeout(expertSixCaptureRoom.timer);
+  for (const [randomValues, expectedDice] of [
+    [[0.699, 0.7, 0.999, 0.999], [6, 5]],
+    [[0.7, 0.999, 0.699, 0.999], [5, 6]],
+  ]) {
+    const expertIndependentPairGame = engine.createGame(['red', 'yellow']);
+    expertIndependentPairGame.tokens.red[0] = 10;
+    const expertIndependentPairRoom = {
+      id: 'expert-independent-dice-test',
+      game: expertIndependentPairGame,
+      seats: [{ color: 'red', isBot: true, level: 'expert', sixCooldown: 2 }],
+      phase: 'roll',
+      dice: null,
+      dieRollId: 0,
+      rollId: 0,
+      rolledDice: [],
+      rolledDiceIds: [],
+      usedDiceIds: [],
+      diceOptions: [],
+      validMoves: [],
+      timer: null,
+    };
+    Math.random = () => randomValues.shift() ?? 0.999;
+    doRoll({ to: () => ({ emit: () => {} }) }, expertIndependentPairRoom);
+    assert.deepStrictEqual(expertIndependentPairRoom.rolledDice, expectedDice);
+    if (expertIndependentPairRoom.timer) clearTimeout(expertIndependentPairRoom.timer);
+  }
+  console.log('PASS: Expert rolls each non-forced die independently with a 70% six chance');
 
-  const doubleSixCaptureGame = engine.createGame(['red', 'yellow']);
-  doubleSixCaptureGame.tokens.red[0] = 10;
-  doubleSixCaptureGame.tokens.yellow[0] = 48;
-  const expertDoubleSixCaptureRoom = {
-    id: 'expert-double-six-capture-test',
-    game: doubleSixCaptureGame,
-    seats: [{ color: 'red', isBot: true, level: 'expert' }],
-    phase: 'roll',
-    dice: null,
-    dieRollId: 0,
-    rollId: 0,
-    rolledDice: [],
-    rolledDiceIds: [],
-    usedDiceIds: [],
-    diceOptions: [],
-    validMoves: [],
-    timer: null,
-  };
-  doRoll({ to: () => ({ emit: () => {} }) }, expertDoubleSixCaptureRoom);
-  assert.deepStrictEqual(expertDoubleSixCaptureRoom.rolledDice, [6, 6]);
-  assert.strictEqual(
-    expertDoubleSixCaptureRoom.phase,
-    'bonus-roll',
-    'expert should get bonus dice on double six even when the pair can capture'
-  );
-  if (expertDoubleSixCaptureRoom.timer) clearTimeout(expertDoubleSixCaptureRoom.timer);
-
-  const sequenceCaptureGame = engine.createGame(['red', 'yellow']);
-  sequenceCaptureGame.tokens.red[0] = 2;
-  sequenceCaptureGame.tokens.yellow[0] = 35;
-  const expertSequenceCaptureRoom = {
-    id: 'expert-sequence-capture-test',
-    game: sequenceCaptureGame,
+  const forcedCapturePairGame = engine.createGame(['red', 'yellow']);
+  forcedCapturePairGame.tokens.red[0] = 10;
+  forcedCapturePairGame.tokens.yellow[0] = 42;
+  const forcedCapturePairRoom = {
+    id: 'expert-forced-capture-pair-test',
+    game: forcedCapturePairGame,
     seats: [{ color: 'red', isBot: true, level: 'expert' }],
     phase: 'roll',
     dice: null,
@@ -528,13 +492,10 @@ try {
     timer: null,
   };
   Math.random = () => 0.999;
-  doRoll({ to: () => ({ emit: () => {} }) }, expertSequenceCaptureRoom);
-  assert.strictEqual(
-    expertSequenceCaptureRoom.rolledDice[0] + expertSequenceCaptureRoom.rolledDice[1],
-    7
-  );
-  assert.strictEqual(expertSequenceCaptureRoom.phase, 'move');
-  if (expertSequenceCaptureRoom.timer) clearTimeout(expertSequenceCaptureRoom.timer);
+  doRoll({ to: () => ({ emit: () => {} }) }, forcedCapturePairRoom);
+  assert.deepStrictEqual(forcedCapturePairRoom.rolledDice, [1, 6]);
+  if (forcedCapturePairRoom.timer) clearTimeout(forcedCapturePairRoom.timer);
+  console.log('PASS: Expert keeps forced capture dice when a capture sequence exists');
 
   Math.random = () => 0.999;
   assert.strictEqual(rollDiceForCurrentPlayer({
@@ -929,34 +890,6 @@ for (const [level, randomValue] of [
   }
 }
 console.log('PASS: every bot level can roll double six and receive the bonus roll');
-
-for (const [randomValue, expectedDice] of [
-  [0.699, [6, 6]],
-  [0.7, null],
-]) {
-  const expertPairRoom = makeDoubleSixTestRoom();
-  expertPairRoom.seats[0] = {
-    color: 'red',
-    isBot: true,
-    level: 'expert',
-    missed: 0,
-  };
-  const originalRandomForExpertPair = Math.random;
-  try {
-    Math.random = () => randomValue;
-    doRoll(simultaneousRollIo, expertPairRoom);
-    if (expectedDice) {
-      assert.deepStrictEqual(expertPairRoom.rolledDice, expectedDice);
-      assert.strictEqual(expertPairRoom.phase, 'bonus-roll');
-    } else {
-      assert.notDeepStrictEqual(expertPairRoom.rolledDice, [6, 6]);
-    }
-  } finally {
-    Math.random = originalRandomForExpertPair;
-    if (expertPairRoom.timer) clearTimeout(expertPairRoom.timer);
-  }
-}
-console.log('PASS: Expert double-six pair chance is exactly 70% with no cooldown or capture');
 
 async function testBonusChanceRollsBothDice() {
   const bonusRoom = makeDoubleSixTestRoom();

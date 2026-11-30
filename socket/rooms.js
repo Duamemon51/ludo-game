@@ -223,19 +223,16 @@ function rollDiceForCurrentPlayer(room, forcedDice = null, rollContext = null) {
   const sixChance = BOT_SIX_CHANCE[seat.level];
   if (sixChance === undefined || sixChance === null) return engine.rollDice();
   const sixCooldown = rollContext?.sixCooldown ?? seat.sixCooldown ?? 0;
-  const expertSixCooldown = seat.level === 'expert'
-    ? Math.max(0, sixCooldown)
-    : 0;
   const hardMediumSixCooldown = ['hard', 'medium'].includes(seat.level)
     ? Math.max(0, sixCooldown)
     : 0;
   const finishBotRoll = (value) => {
-    if (['expert', 'hard', 'medium'].includes(seat.level)) {
+    if (['hard', 'medium'].includes(seat.level)) {
       if (value === 6) {
         if (!rollContext?.deferCooldown) assignBotSixCooldown(seat);
       } else if (
         room.phase === 'roll'
-        && (expertSixCooldown > 0 || hardMediumSixCooldown > 0)
+        && hardMediumSixCooldown > 0
         && !rollContext?.deferCooldown
       ) {
         seat.sixCooldown = Math.max(0, sixCooldown - 1);
@@ -253,11 +250,9 @@ function rollDiceForCurrentPlayer(room, forcedDice = null, rollContext = null) {
     room.phase === 'capture-roll'
     && room.captureBonusSixes >= 1
   );
-  const adjustedSixChance = rollContext?.forceNoSix
-    || expertSixCooldown > 0
-    || hardMediumSixCooldown > 0
+  const adjustedSixChance = hardMediumSixCooldown > 0
     ? 0
-    : afterSix ? sixChance * 0.25 : sixChance;
+    : afterSix && seat.level !== 'expert' ? sixChance * 0.25 : sixChance;
 
   const canForceCapture = seat.level === 'expert'
     || (
@@ -308,7 +303,7 @@ function rollDiceForCurrentPlayer(room, forcedDice = null, rollContext = null) {
 
 function rollDicePairForCurrentPlayer(room) {
   const seat = seatOf(room, room.game.turn);
-  const botCooldown = seat?.isBot && BOT_SIX_CHANCE[seat.level] !== undefined
+  const botCooldown = seat?.isBot && ['hard', 'medium'].includes(seat.level)
     ? Math.max(0, seat.sixCooldown || 0)
     : null;
   const rollContext = botCooldown === null
@@ -321,13 +316,6 @@ function rollDicePairForCurrentPlayer(room) {
   let dice;
   if (capturePair) {
     dice = capturePair.map((value) => rollDiceForCurrentPlayer(room, value, rollContext));
-  } else if (seat?.level === 'expert' && room.phase === 'roll' && botCooldown === 0) {
-    dice = Math.random() < BOT_SIX_CHANCE.expert
-      ? [6, 6]
-      : [
-        rollDiceForCurrentPlayer(room, null, { ...rollContext, forceNoSix: true }),
-        rollDiceForCurrentPlayer(room, null, { ...rollContext, forceNoSix: true }),
-      ];
   } else {
     dice = [
       rollDiceForCurrentPlayer(room, null, rollContext),

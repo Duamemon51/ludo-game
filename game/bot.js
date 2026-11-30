@@ -730,6 +730,7 @@ function chooseTurnMove(
     value,
   }));
   const captureMoveKeys = new Set();
+  const priorityMoveKeys = new Set();
 
   for (const { id, value } of options) {
     for (const tokenIdx of getValidMoves(state, color, value)) {
@@ -738,6 +739,9 @@ function chooseTurnMove(
       const moveKey = `${id}:${tokenIdx}`;
 
       if (result.captured.length > 0) captureMoveKeys.add(moveKey);
+      if (result.captured.length > 0 || result.reachedFinish) {
+        priorityMoveKeys.add(moveKey);
+      }
     }
   }
   const canCaptureThisTurn = captureMoveKeys.size > 0;
@@ -867,8 +871,15 @@ function chooseTurnMove(
 
   const allCandidates = Array.from(candidateMap.values());
   const winningCandidates = allCandidates.filter(({ isWinningPlan }) => isWinningPlan);
+  const priorityCandidates = level === 'expert'
+    ? allCandidates.filter(({ firstMove }) =>
+      priorityMoveKeys.has(`${firstMove.id}:${firstMove.tokenIdx}`)
+    )
+    : [];
   const candidates = winningCandidates.length > 0
     ? winningCandidates
+    : priorityCandidates.length > 0
+    ? priorityCandidates
     : allCandidates;
   const strength = state.tokensToWin === 1
     ? QUICK_LEVEL_STRENGTH[level]
