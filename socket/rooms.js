@@ -36,8 +36,9 @@ const GAME_CHAT_ENABLED = false;
 const MIN_BET = 30;
 const HUMAN_PAIR_SIX_CHANCE = 0.26;
 const HUMAN_SIX_CHANCE = 1 - Math.sqrt(1 - HUMAN_PAIR_SIX_CHANCE);
+const EXPERT_DOUBLE_SIX_CHANCE = 0.35;
 const BOT_SIX_CHANCE = {
-  expert: 0.70,
+  expert: Math.sqrt(EXPERT_DOUBLE_SIX_CHANCE),
   hard: 0.5,
   medium: 0.3,
 };
@@ -331,6 +332,16 @@ function rollDicePairForCurrentPlayer(room) {
     }
   }
 
+  if (
+    seat?.level === 'expert'
+    && room.phase === 'bonus-roll'
+    && room.rolledDice.length >= 4
+    && room.rolledDice.slice(-4).every((value) => value === 6)
+    && dice.every((value) => value === 6)
+  ) {
+    dice[1] = 5;
+  }
+
   return dice;
 }
 
@@ -536,6 +547,18 @@ function rollBonusDice(io, room) {
   broadcast(io, room);
   room.timer = setTimeout(() => {
     if (bonusDice.every((value) => value === 6)) {
+      if (room.rolledDice.length >= 6 && room.rolledDice.slice(-6).every((value) => value === 6)) {
+        room.phase = 'skip';
+        room.pendingDiceOptions = [];
+        room.deadline = null;
+        broadcast(io, room);
+        room.timer = setTimeout(() => {
+          advanceTurn(room, false);
+          startTurn(io, room);
+        }, SKIP_MS);
+        return;
+      }
+
       room.phase = 'bonus-roll';
       schedule(io, room);
       broadcast(io, room);
