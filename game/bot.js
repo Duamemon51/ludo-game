@@ -20,7 +20,7 @@ const EXPERT_MS = Number(process.env.LUDO_BOT_MS) || 350;
 /* -------------------------------------------------- */
 
 const LEVEL_STRENGTH = {
-  expert: 0.95,
+  expert: 1,
   hard: 1,
   medium: 0.75,
   easy: 0.25,
@@ -401,9 +401,78 @@ function evaluateExpertReply(state, me) {
   return worstReply;
 }
 
+function evaluateExpertBonusMoves(state, opponent, me, remainingBonusMoves) {
+  let expectedReply = 0;
+
+  for (let dice = 1; dice <= 6; dice++) {
+    const moves = getValidMoves(state, opponent, dice);
+    if (moves.length === 0) {
+      expectedReply += evaluate(state, me);
+      continue;
+    }
+
+    let opponentBest = Infinity;
+    for (const tokenIdx of moves) {
+      const reply = cloneState(state);
+      const { extraTurn } = applyMove(reply, opponent, tokenIdx, dice);
+      let value;
+
+      if (reply.winner === opponent) {
+        value = -100000;
+      } else if (extraTurn && remainingBonusMoves > 1) {
+        value = evaluateExpertBonusMoves(reply, opponent, me, remainingBonusMoves - 1);
+      } else {
+        value = evaluate(reply, me);
+      }
+
+      opponentBest = Math.min(opponentBest, value);
+    }
+    expectedReply += opponentBest;
+  }
+
+  return expectedReply / 6;
+}
+
+function evaluateExpertTurnReply(state, me) {
+  const opponents = state.colors.filter((color) => color !== me);
+  if (opponents.length === 0) return evaluate(state, me);
+
+  let worstReply = Infinity;
+
+  for (const opponent of opponents) {
+    let expectedReply = 0;
+
+    for (let dice = 1; dice <= 6; dice++) {
+      const moves = getValidMoves(state, opponent, dice);
+      if (moves.length === 0) {
+        expectedReply += evaluate(state, me);
+        continue;
+      }
+
+      let opponentBest = Infinity;
+      for (const tokenIdx of moves) {
+        const reply = cloneState(state);
+        const { extraTurn } = applyMove(reply, opponent, tokenIdx, dice);
+        const value = reply.winner === opponent
+          ? -100000
+          : extraTurn
+            ? evaluateExpertBonusMoves(reply, opponent, me, 2)
+            : evaluate(reply, me);
+        opponentBest = Math.min(opponentBest, value);
+      }
+      expectedReply += opponentBest;
+    }
+
+    worstReply = Math.min(worstReply, expectedReply / 6);
+  }
+
+  return worstReply;
+}
+
 function evaluatePlanPosition(state, me, level) {
   const positionValue = evaluate(state, me);
-  if (level === 'expert' || level === 'hard') return evaluateExpertReply(state, me);
+  if (level === 'expert') return evaluateExpertTurnReply(state, me);
+  if (level === 'hard') return evaluateExpertReply(state, me);
   if (level === 'medium') {
     return positionValue * 0.65 + evaluateExpertReply(state, me) * 0.35;
   }
@@ -920,5 +989,6 @@ module.exports = {
   scoreMove,
   isThreatened,
   evaluateExpertReply,
+  evaluateExpertTurnReply,
   LEVEL_STRENGTH,
 };

@@ -337,7 +337,7 @@ assert.deepStrictEqual(calculateWager(300, 0), {
 const originalRandomForDiceTest = Math.random;
 try {
   for (const [level, sixThreshold] of [
-    ['expert', 0.649],
+    ['expert', 0.699],
     ['hard', 0.499],
     ['medium', 0.299],
   ]) {
@@ -354,11 +354,11 @@ try {
     }), 5, `${level} bot should favor higher non-six rolls`);
   }
 
-  Math.random = () => 0.65;
+  Math.random = () => 0.7;
   assert.notStrictEqual(rollDiceForCurrentPlayer({
     game: engine.createGame(['red', 'yellow']),
     seats: [{ color: 'red', isBot: true, level: 'expert' }],
-  }), 6, 'expert six chance should be 65%, not 70%');
+  }), 6, 'expert six chance should be 70%');
 
   Math.random = () => 0.5;
   assert.notStrictEqual(rollDiceForCurrentPlayer({
@@ -559,10 +559,10 @@ try {
     seats: [{ color: 'red', isBot: false, level: 'medium' }],
   }), 5, 'human rolls outside the per-die six chance should produce a non-six');
   assert.ok(
-    Math.abs(1 - ((1 - HUMAN_SIX_CHANCE) ** 2) - 0.36) < 1e-12,
-    'two human dice should have a 36% chance of at least one six'
+    Math.abs(1 - ((1 - HUMAN_SIX_CHANCE) ** 2) - 0.26) < 1e-12,
+    'two human dice should have a 26% chance of at least one six'
   );
-  console.log('PASS: bots keep their configured six chances and human paired dice have a 36% six chance');
+  console.log('PASS: bots keep their configured six chances and human paired dice have a 26% six chance');
 } finally {
   Math.random = originalRandomForDiceTest;
 }
